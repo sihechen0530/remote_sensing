@@ -53,8 +53,6 @@ def main():
                         help='Batch size for evaluation')
     parser.add_argument('--num_workers', type=int, default=4,
                         help='Number of data loading workers')
-    parser.add_argument('--test_subset_size', type=int, default=3000,
-                        help='Number of test samples (None for all)')
     parser.add_argument('--random_seed', type=int, default=42,
                         help='Random seed for reproducibility')
     parser.add_argument('--device', type=str, default='cuda',
@@ -69,6 +67,8 @@ def main():
                         help='Save sample visualizations')
     parser.add_argument('--num_viz_samples', type=int, default=20,
                         help='Number of samples to visualize')
+    parser.add_argument('--lmdb_path', type=str, default=None,
+                        help='Path to LMDB database with pre-extracted features (if provided, uses LMDB mode)')
     
     args = parser.parse_args()
     
@@ -76,11 +76,19 @@ def main():
     device = torch.device(args.device if torch.cuda.is_available() else 'cpu')
     print(f"Using device: {device}")
     
-    # Load DINOv3 model
-    print("\n" + "="*60)
-    print("Loading DINOv3 Model")
-    print("="*60)
-    processor, model = load_dinov3_model(args.model_name, device)
+    # Load DINOv3 model (only needed for standard mode or visualization)
+    processor = None
+    model = None
+    # Load DINOv3 model if LMDB raw images are used or visualization is requested
+    if args.lmdb_path is not None or args.save_viz:
+        print("\n" + "="*60)
+        print("Loading DINOv3 Model")
+        print("="*60)
+        processor, model = load_dinov3_model(args.model_name, device)
+    else:
+        print("\n" + "="*60)
+        print("Using standard mode without LMDB")
+        print("="*60)
     
     # Create dataloaders (only need test, but create all for threshold tuning)
     print("\n" + "="*60)
@@ -90,10 +98,12 @@ def main():
         args.data_dir, processor, model,
         train_subset_size=None,  # Not needed for testing
         val_subset_size=None,  # May be needed for threshold tuning
-        test_subset_size=args.test_subset_size,
+        test_subset_size=None,  # Use all test samples
         batch_size=args.batch_size,
         num_workers=args.num_workers,
-        random_seed=args.random_seed
+        random_seed=args.random_seed,
+        lmdb_path=args.lmdb_path,
+        splits=("validation", "test") if args.tune_threshold else ("test",)
     )
     
     # Load trained classifier
@@ -109,7 +119,7 @@ def main():
         print("Tuning Threshold on Validation Set")
         print("="*60)
         val_predictions, val_probabilities, val_labels = evaluate_classifier(
-            classifier, val_loader, device, threshold=0.5
+            classifier, val_loader, device, threshold=0.5, feature_extractor=model, processor=processor
         )
         
         best_threshold, best_score, threshold_results = find_best_threshold(
@@ -124,7 +134,14 @@ def main():
     print("="*60)
     
     # Create test dataset for image access if needed for visualization/CSV
+    # Note: Visualization requires standard dataset (not LMDB), so we need to load images
     if args.save_csv or args.save_viz:
+        if args.lmdb_path is not None and args.save_viz:
+            print("Warning: Visualization requires images. Switching to standard mode for image access...")
+            # Need to load model for visualization
+            if processor is None or model is None:
+                processor, model = load_dinov3_model(args.model_name, device)
+        
         print("Creating test dataset for detailed evaluation...")
         test_dataset = BigEarthNetDataset(
             args.data_dir, processor, model,
@@ -139,7 +156,7 @@ def main():
     else:
         # Regular evaluation (faster, no images)
         test_predictions, test_probabilities, test_labels = evaluate_classifier(
-            classifier, test_loader, device, threshold=threshold
+            classifier, test_loader, device, threshold=threshold, feature_extractor=model, processor=processor
         )
         test_images = None
         test_patch_ids = None

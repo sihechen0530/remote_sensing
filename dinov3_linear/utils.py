@@ -8,6 +8,8 @@ from sklearn.metrics import hamming_loss, f1_score, jaccard_score, precision_sco
 from tqdm import tqdm
 
 from dataloader import LABEL_TO_NAME, BIGEARTHNET_LABELS
+from PIL import Image
+import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use('Agg')  # Use non-interactive backend
@@ -133,7 +135,7 @@ def print_metrics(metrics, prefix=""):
     print(f"  Avg labels per sample (pred): {metrics['avg_labels_per_sample_pred']:.2f}")
 
 
-def evaluate_classifier(classifier, test_loader, device='cuda', threshold=0.5):
+def evaluate_classifier(classifier, test_loader, device='cuda', threshold=0.5, feature_extractor=None, processor=None):
     """
     Evaluate the classifier and return predictions, probabilities, and labels.
     
@@ -155,17 +157,62 @@ def evaluate_classifier(classifier, test_loader, device='cuda', threshold=0.5):
     
     with torch.no_grad():
         eval_pbar = tqdm(test_loader, desc='Evaluating', unit='batch')
-        for features, labels in eval_pbar:
-            # Features are extracted on CPU in DataLoader, move to device here
-            features, labels = features.to(device), labels.to(device)
+        for batch_data, labels in eval_pbar:
+            labels = labels.to(device)
+
+            # Handle raw images vs pre-extracted features
+            if isinstance(batch_data, list):
+                # Raw images as list of numpy arrays
+                if feature_extractor is None or processor is None:
+                    raise ValueError("evaluate_classifier: feature_extractor and processor are required for raw images")
+
+                # Convert to PIL images
+                pil_images = []
+                for img in batch_data:
+                    if isinstance(img, np.ndarray):
+                        if len(img.shape) == 3 and img.shape[2] == 3:
+                            img_uint8 = (np.clip(img, 0, 1) * 255).astype(np.uint8)
+                        elif len(img.shape) == 2:
+                            img_uint8 = (np.clip(img, 0, 1) * 255).astype(np.uint8)
+                            img_uint8 = np.stack([img_uint8, img_uint8, img_uint8], axis=-1)
+                        else:
+                            raise ValueError(f"Unexpected image shape in eval: {img.shape}")
+                    else:
+                        # Tensor case
+                        img_np = img.cpu().numpy()
+                        if len(img_np.shape) == 3:
+                            if img_np.shape[0] == 3:
+                                img_np = img_np.transpose(1, 2, 0)
+                            elif img_np.shape[2] == 3:
+                                pass
+                            else:
+                                raise ValueError(f"Unexpected tensor image shape in eval: {img_np.shape}")
+                        elif len(img_np.shape) == 2:
+                            img_uint8 = (np.clip(img_np, 0, 1) * 255).astype(np.uint8)
+                            img_uint8 = np.stack([img_uint8, img_uint8, img_uint8], axis=-1)
+                        else:
+                            raise ValueError(f"Unexpected tensor image shape in eval: {img_np.shape}")
+
+                        img_uint8 = (np.clip(img_np, 0, 1) * 255).astype(np.uint8)
+
+                    pil_images.append(Image.fromarray(img_uint8))
+
+                inputs = processor(images=pil_images, return_tensors="pt")
+                inputs = {k: v.to(device) for k, v in inputs.items()}
+                outputs_feat = feature_extractor(**inputs)
+                features = outputs_feat.last_hidden_state[:, 0, :]
+            else:
+                # Pre-extracted features tensor
+                features = batch_data.to(device)
+
             outputs = classifier(features)
             probabilities = torch.sigmoid(outputs)
             predictions = probabilities > threshold
-            
+
             all_predictions.extend(predictions.cpu().numpy())
             all_probabilities.extend(probabilities.cpu().numpy())
             all_labels.extend(labels.cpu().numpy())
-            
+
             eval_pbar.set_postfix({'batches': len(all_predictions)})
     
     return np.array(all_predictions), np.array(all_probabilities), np.array(all_labels)

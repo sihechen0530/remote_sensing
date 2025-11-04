@@ -25,7 +25,7 @@ except ImportError:
 # ------------------------------
 # CONFIGURATION
 # ------------------------------
-DIR = "remote_sensing"
+DIR = "remote_sensing_mock"
 S1_DIR = f"/projects/SuperResolutionData/sihe.chen/{DIR}/BigEarthNet-S1"          # Sentinel-1 images
 S2_DIR = f"/projects/SuperResolutionData/sihe.chen/{DIR}/BigEarthNet-S2"          # Sentinel-2 images
 REFERENCE_TARZST = f"/projects/SuperResolutionData/sihe.chen/{DIR}/Reference_Maps.tar.zst"

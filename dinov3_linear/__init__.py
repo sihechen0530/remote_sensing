@@ -9,6 +9,7 @@ from dataloader import (
     BIGEARTHNET_LABELS,
     LABEL_TO_NAME,
     BigEarthNetDataset,
+    BigEarthNetLMDBDataset,
     BigEarthNetMetadataLoader,
     create_dataloaders
 )
