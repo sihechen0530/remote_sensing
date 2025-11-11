@@ -25,7 +25,7 @@ except ImportError:
 # ------------------------------
 # CONFIGURATION
 # ------------------------------
-DIR = "remote_sensing_mock"
+DIR = "remote_sensing"
 S1_DIR = f"/projects/SuperResolutionData/sihe.chen/{DIR}/BigEarthNet-S1"          # Sentinel-1 images
 S2_DIR = f"/projects/SuperResolutionData/sihe.chen/{DIR}/BigEarthNet-S2"          # Sentinel-2 images
 REFERENCE_TARZST = f"/projects/SuperResolutionData/sihe.chen/{DIR}/Reference_Maps.tar.zst"
@@ -354,7 +354,7 @@ def build_benv2_lmdb(s1_dir, s2_dir, reference_tar_zst, lmdb_path, index_map_pat
             if patch_prefix not in processed_patches and patch_prefix in patch_index:
                 # Process patch bands
                 try:
-                    logger.info(f"Processing patch (reference map already exists): {patch_prefix}")
+                    logger.debug(f"Processing patch (reference map already exists): {patch_prefix}")
                     bands_dict = {}
                     for band_name, band_path in patch_index[patch_prefix].items():
                         try:
@@ -405,7 +405,7 @@ def build_benv2_lmdb(s1_dir, s2_dir, reference_tar_zst, lmdb_path, index_map_pat
             # Process patch bands if not already processed
             if patch_prefix not in processed_patches:                
                 # Read all band files for this patch
-                logger.info(f"Processing patch: {patch_prefix}")
+                logger.debug(f"Processing patch: {patch_prefix}")
                 bands_dict = {}
                 for band_name, band_path in patch_index[patch_prefix].items():
                     try:
